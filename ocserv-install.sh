@@ -1,42 +1,41 @@
-!#/bin/bash
+#!/bin/bash
 #==============================#
 # Variable ====================#
 #==============================#
 
-EMAIL = "mail@mail.com"
-HOST = "hostname.com"
-SECRET = "camouflage_secret" # The URL prefix that should be set on the client (after '?' sign) to pass through the camouflage check
-USERNAME = "client_username"
+EMAIL="mail@mail.com"
+HOST="hostname.com"
+SECRET="camouflage_secret"      # Секретная строка, которую клиент передаёт в параметре ?...
+USERNAME="client_username"
 
+# Обновление системы
 apt update -y && apt upgrade -y
 
-# Install ocserv
-if ocserv -v
-then
-	echo "ocserv already installed"
+# Установка ocserv, если не установлен
+if command -v ocserv >/dev/null 2>&1; then
+    echo "ocserv already installed"
 else
-	echo "Install ocserv"
-	apt install -y ocserv
+    echo "Install ocserv"
+    apt install -y ocserv
 fi
 
-# Install certbot
-if certbot --version
-then
-	echo "certbot already installed"
+# Установка certbot, если не установлен
+if command -v certbot >/dev/null 2>&1; then
+    echo "certbot already installed"
 else
-	echo "Install certbot"
-	apt install -y certbot
+    echo "Install certbot"
+    apt install -y certbot
 fi
 
-#Create certificate
-certbot certonly --standalone --post-hook "service ocserv restart" --preferred-challenges http --agree-tos --email ${email} -d ${host}
+# Получение сертификата Let's Encrypt
+certbot certonly --standalone --post-hook "service ocserv restart" \
+    --preferred-challenges http --agree-tos --email "${EMAIL}" -d "${HOST}"
 
-#Create config
+# Резервное копирование оригинального конфига
 cp /etc/ocserv/ocserv.conf{,.bak}
-cat /etc/ocserv/ocserv.conf.bak | grep -v '^#' | sed '/^$/d' > /etc/ocserv/ocserv.conf
 
-CONFIG = "$(
-cat << EOF
+# Создание нового конфигурационного файла (перезапись)
+CONFIG="$(cat << EOF
 auth = "plain[passwd=/etc/ocserv/passwd]"
 tcp-port = 443
 udp-port = 443
@@ -73,7 +72,7 @@ device = vpns
 predictable-ips = true
 default-domain = ${HOST}
 ipv4-network = 192.168.100.1
-ipv4-netmask = 255.255.255.0 
+ipv4-netmask = 255.255.255.0
 dns = 192.168.10.11
 dns = 192.168.10.12
 split-dns = ${HOST}
@@ -87,31 +86,36 @@ client-bypass-protocol = false
 camouflage = true
 camouflage_secret = "${SECRET}"
 camouflage_realm = "Restricted Content"
-
 EOF
 )"
 
-echo -e "$CONFIG" >> /etc/ocserv/ocserv.conf
+echo "$CONFIG" > /etc/ocserv/ocserv.conf
 
-#Create user
+# Создание пользователя
 echo "Set password for user ${USERNAME}"
-ocpasswd -c /etc/ocserv/passwd ${USERNAME}
+ocpasswd -c /etc/ocserv/passwd "${USERNAME}"
+
+# Перезапуск сервиса
 service ocserv restart
 
+# Настройка sysctl (IP forwarding, отключение IPv6, BBR)
 echo "#forwarding" | tee -a /etc/sysctl.d/99-xtune.conf
 echo "net.ipv4.ip_forward = 1" | tee -a /etc/sysctl.d/99-xtune.conf
-
 sysctl -p /etc/sysctl.d/99-xtune.conf
 
 echo "#disable IPv6" | tee -a /etc/sysctl.d/99-xtune.conf
 echo "net.ipv6.conf.all.disable_ipv6 = 1" | tee -a /etc/sysctl.d/99-xtune.conf
 echo "net.ipv6.conf.default.disable_ipv6 = 1" | tee -a /etc/sysctl.d/99-xtune.conf
 echo "net.ipv6.conf.lo.disable_ipv6 = 1" | tee -a /etc/sysctl.d/99-xtune.conf
+sysctl -p /etc/sysctl.d/99-xtune.conf
 
 echo "#tune TCP" | tee -a /etc/sysctl.d/99-xtune.conf
 echo "net.core.default_qdisc=fq" | tee -a /etc/sysctl.d/99-xtune.conf
 echo "net.ipv4.tcp_congestion_control=bbr" | tee -a /etc/sysctl.d/99-xtune.conf
-
 sysctl -p /etc/sysctl.d/99-xtune.conf
 
+# Правило iptables для NAT (предполагается интерфейс eth0)
 iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+
+# Для сохранения iptables рекомендуется установить iptables-persistent
+# apt install -y iptables-persistent && netfilter-persistent save
