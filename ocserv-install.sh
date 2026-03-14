@@ -27,10 +27,6 @@ else
     apt install -y certbot
 fi
 
-# Получение сертификата Let's Encrypt
-certbot certonly --standalone --post-hook "service ocserv restart" \
-    --preferred-challenges http --agree-tos --email "${EMAIL}" -d "${HOST}"
-
 # Резервное копирование оригинального конфига
 cp /etc/ocserv/ocserv.conf{,.bak}
 
@@ -46,7 +42,12 @@ read SECRET
 echo "###########################################"
 echo "Укажите имя пользователя: "
 read USERNAME
+echo "###########################################"
 
+# Получение сертификата Let's Encrypt
+certbot certonly --standalone --post-hook "service ocserv restart" \
+    --preferred-challenges http --agree-tos --email "${EMAIL}" -d "${HOST}"
+    
 # Создание нового конфигурационного файла (перезапись)
 CONFIG="$(cat << EOF
 auth = "plain[passwd=/etc/ocserv/passwd]"
